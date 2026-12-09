@@ -37,16 +37,28 @@ enum Win11VMBuilder {
         qemu.additionalArguments = []
         config.qemu = qemu
 
-        var drive = UTMQemuConfigurationDrive()
-        drive.imageType = .disk
-        drive.interface = .nvme
-        drive.interfaceVersion = UTMQemuConfigurationDrive.latestInterfaceVersion
-        drive.sizeMib = 65536
-        drive.isReadOnly = false
-        drive.isExternal = false
-        drive.isRawImage = imageURL?.pathExtension.lowercased() == "img"
-        drive.imageURL = imageURL
-        config.drives = [drive]
+        var disk = UTMQemuConfigurationDrive()
+        disk.imageType = .disk
+        disk.interface = .nvme
+        disk.interfaceVersion = UTMQemuConfigurationDrive.latestInterfaceVersion
+        disk.sizeMib = 65536
+        disk.isReadOnly = false
+        disk.isExternal = false
+        disk.isRawImage = false
+        disk.imageURL = nil
+
+        // The built-in tiny11 ARM64 installer ISO is mounted as a USB CD so
+        // the guest can run its unattended setup on first boot. UTM copies
+        // the bundled file into the VM bundle when the config is created.
+        var installer = UTMQemuConfigurationDrive()
+        installer.imageType = .cd
+        installer.interface = .usb
+        installer.isReadOnly = true
+        installer.isExternal = false
+        installer.isRawImage = true
+        installer.imageURL = imageURL ?? Bundle.main.url(forResource: "Win11ARM", withExtension: "iso")
+
+        config.drives = [disk, installer]
 
         var display = UTMQemuConfigurationDisplay()
         display.hardware = QEMUDisplayDevice_aarch64.virtio_gpu_device
