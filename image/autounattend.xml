@@ -95,6 +95,11 @@
           <CommandLine>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-PSDrive -PSProvider FileSystem | ForEach-Object { $p = Join-Path $_.Root 'Slim\debloat.ps1'; if (Test-Path $p) { &amp; $p } }"</CommandLine>
           <Description>Slim Windows 11 ARM64 for iPad</Description>
         </SynchronousCommand>
+        <SynchronousCommand wcm:action="add">
+          <Order>2</Order>
+          <CommandLine>powershell.exe -NoProfile -Command "try { Invoke-WebRequest -Uri 'http://10.0.2.2:8000/done' -UseBasicParsing -TimeoutSec 10 } catch {}"</CommandLine>
+          <Description>Signal install completion to build host</Description>
+        </SynchronousCommand>
       </FirstLogonCommands>
     </component>
   </settings>
