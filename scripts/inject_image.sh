@@ -8,6 +8,13 @@ OUT="${3:?missing output}"
 DEST_NAME="${4:-Win11ARM.qcow2}"
 WORK="${WORK:-.inject-work}"
 
+# Resolve inputs/outputs before changing directory.
+IPA="$(cd "$(dirname "$IPA")" && pwd)/$(basename "$IPA")"
+IMAGE="$(cd "$(dirname "$IMAGE")" && pwd)/$(basename "$IMAGE")"
+OUT_DIR="$(dirname "$OUT")"
+mkdir -p "$OUT_DIR"
+OUT="$(cd "$OUT_DIR" && pwd)/$(basename "$OUT")"
+
 rm -rf "$WORK"
 mkdir -p "$WORK/unpacked"
 cd "$WORK/unpacked"
