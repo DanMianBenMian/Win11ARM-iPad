@@ -60,6 +60,15 @@ jobs:
             RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-ipa.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id')
           fi
           echo "base run $RUN_ID"
+          for i in $(seq 1 240); do
+            STATUS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.status')
+            echo "[base wait $i] $STATUS"
+            if [ "$STATUS" = "completed" ]; then break; fi
+            sleep 60
+          done
+          CONCLUSION=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.conclusion')
+          echo "base conclusion: $CONCLUSION"
+          test "$CONCLUSION" = "success"
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n Win11ARM-iPad-base --dir base
           ls -lh base
 
