@@ -83,7 +83,13 @@ else
   fi
 fi
 [ -f "$CODE" ] || { echo "FATAL: missing UEFI code $CODE" >&2; exit 1; }
-[ -f "$VARS" ] || { echo "FATAL: missing UEFI vars $VARS" >&2; exit 1; }
+if [ ! -f "$VARS" ]; then
+  # Debian/Ubuntu's qemu-efi-aarch64 ships only QEMU_EFI.fd. A zero-filled
+  # 64 KiB vars file is a valid blank NVRAM image for EDK2.
+  echo "UEFI vars file not shipped; creating blank 64 KiB NVRAM"
+  VARS="$WORK/blank-vars.fd"
+  dd if=/dev/zero of="$VARS" bs=1024 count=64 status=none
+fi
 cp "$VARS" vars.fd
 MON="$WORK/qemu-monitor.sock"
 rm -f "$MON"
