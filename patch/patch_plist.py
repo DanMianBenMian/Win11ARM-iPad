@@ -12,6 +12,7 @@ def main():
     path = pathlib.Path(args.plist)
     with path.open("rb") as f:
         data = plistlib.load(f)
+    data["CFBundleDisplayName"] = "Win11ARM"
     data["UIFileSharingEnabled"] = True
     data["LSSupportsOpeningDocumentsInPlace"] = True
     modes = data.get("UIBackgroundModes", [])
