@@ -1,43 +1,20 @@
-name: Build Win11ARM iPad IPA (slim image embedded)
+name: Build Win11ARM iPad IPA (base, no image)
 
 on:
   workflow_dispatch:
-    inputs:
-      skip_image_build:
-        description: 'Skip rebuilding the guest image (use a previously staged one)'
-        required: false
-        default: 'false'
 
 concurrency:
   group: win11arm-ipa
   cancel-in-progress: true
 
-permissions:
-  contents: write
-
 jobs:
   build:
-    name: Build unsigned IPA with embedded slim Windows ARM64
+    name: Build unsigned base IPA
     runs-on: xcode-27
-    timeout-minutes: 360
+    timeout-minutes: 180
     steps:
       - name: Checkout overlay
         uses: actions/checkout@v4
-
-      - name: Install image tooling
-        shell: bash
-        run: |
-          set -euo pipefail
-          brew install qemu nc || true
-          qemu-system-aarch64 --version | head -1
-
-      - name: Build slim Windows 11 ARM64 image
-        if: ${{ inputs.skip_image_build != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash scripts/make_slim_image.sh
-          ls -lh bundled/
 
       - name: Clone pinned UTM with submodules
         shell: bash
@@ -84,49 +61,23 @@ jobs:
           ./scripts/build_utm.sh -k iphoneos -s iOS-SE -a arm64 -o Win11ARM
           test -d Win11ARM.xcarchive
 
-      - name: Embed slim image and package IPA
+      - name: Package unsigned base IPA
         shell: bash
         run: |
           set -euo pipefail
-          APP=$(find utm/Win11ARM.xcarchive -name '*.app' -type d | head -1)
-          echo "app=$APP"
-          cp bundled/Win11ARM.qcow2 "$APP/Win11ARM.qcow2"
-          ls -lh "$APP/Win11ARM.qcow2"
           mkdir -p output
           cd utm
           ./scripts/package.sh ipa Win11ARM.xcarchive ../output
-          mv ../output/UTM.ipa ../output/Win11ARM-iPad.ipa
-          shasum -a 256 ../output/Win11ARM-iPad.ipa > ../output/Win11ARM-iPad.ipa.sha256
+          mv ../output/UTM.ipa ../output/Win11ARM-iPad-base.ipa
+          shasum -a 256 ../output/Win11ARM-iPad-base.ipa > ../output/Win11ARM-iPad-base.ipa.sha256
           ls -lh ../output
 
-      - name: Split IPA for GitHub Release
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd output
-          split -b 1800m -d -a 2 Win11ARM-iPad.ipa Win11ARM-iPad.ipa.part-
-          ls -lh Win11ARM-iPad.ipa.part-*
-          cat Win11ARM-iPad.ipa.part-* | shasum -a 256 > recombined.sha256
-          cat Win11ARM-iPad.ipa.sha256 recombined.sha256 > RELEASE-NOTES.txt
-
-      - name: Publish split IPA to GitHub Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          TAG="slim-b${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --title "Win11ARM iPad slim build $GITHUB_RUN_NUMBER" \
-            --notes-file output/RELEASE-NOTES.txt \
-            output/Win11ARM-iPad.ipa.part-* output/Win11ARM-iPad.ipa.sha256
-
-      - name: Upload small verification artifacts
+      - name: Upload base IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Win11ARM-build-info
+          name: Win11ARM-iPad-base
           path: |
-            output/Win11ARM-iPad.ipa.sha256
-            output/RELEASE-NOTES.txt
+            output/Win11ARM-iPad-base.ipa
+            output/Win11ARM-iPad-base.ipa.sha256
           if-no-files-found: error
           retention-days: 7
