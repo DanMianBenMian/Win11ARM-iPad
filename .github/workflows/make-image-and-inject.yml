@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew install qemu nc || true
+          brew install qemu
           qemu-system-aarch64 --version | head -1
 
       - name: Start background tiny11 download (16 segments, resumable)
