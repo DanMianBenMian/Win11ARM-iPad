@@ -58,7 +58,7 @@ enum Win11VMBuilder {
 
         var network = UTMQemuConfigurationNetwork()
         network.mode = settings.bridgeNetwork ? .emulated : .emulated
-        network.hardware = QEMUNetworkDevice_aarch64.virtio_net_device
+        network.hardware = QEMUNetworkDevice_aarch64.e1000e
         network.isIsolateFromHost = false
         if settings.bridgeNetwork {
             var rdp = UTMQemuConfigurationPortForward()
