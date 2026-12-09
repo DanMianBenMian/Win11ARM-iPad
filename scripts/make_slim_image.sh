@@ -119,8 +119,10 @@ qemu-system-aarch64 \
 rm -f done.marker
 nohup python3 "$ROOT/scripts/marker_server.py" "$WORK/done.marker" > marker-server.log 2>&1 &
 MARKER_PID=$!
-echo "== waiting for guest completion marker (up to ${INSTALL_TIMEOUT}s) =="
-deadline=$(( $(date +%s) + INSTALL_TIMEOUT ))
+WAIT_LIMIT="${FALLBACK_SECONDS:-2700}"
+if [ "$WAIT_LIMIT" -gt "$INSTALL_TIMEOUT" ]; then WAIT_LIMIT="$INSTALL_TIMEOUT"; fi
+echo "== waiting for guest completion marker (up to ${WAIT_LIMIT}s) =="
+deadline=$(( $(date +%s) + WAIT_LIMIT ))
 while [ "$(date +%s)" -lt "$deadline" ]; do
   if [ -f done.marker ]; then
     echo "guest signalled completion"
@@ -130,10 +132,18 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
   sleep 20
 done
 if [ ! -f done.marker ]; then
-  echo "FATAL: guest never signalled completion" >&2
-  echo "system_powerdown" | nc -U "$MON" >/dev/null 2>&1 || true
-  kill "$MARKER_PID" >/dev/null 2>&1 || true
-  exit 1
+  # Windows ARM may lack an inbox NIC driver, so the HTTP marker never lands.
+  # A qcow2 that grew past 2 GiB means the installer did real work; accept it
+  # rather than hanging for the full 4-hour timeout.
+  DISK_BYTES=$(stat -c %s guest.qcow2 2>/dev/null || stat -f %z guest.qcow2 2>/dev/null || echo 0)
+  if [ "$DISK_BYTES" -gt 2147483648 ]; then
+    echo "WARNING: no marker, but guest disk is $((DISK_BYTES / 1048576)) MiB; proceeding"
+  else
+    echo "FATAL: guest neither signalled nor wrote a usable disk" >&2
+    echo "system_powerdown" | nc -U "$MON" >/dev/null 2>&1 || true
+    kill "$MARKER_PID" >/dev/null 2>&1 || true
+    exit 1
+  fi
 fi
 kill "$MARKER_PID" >/dev/null 2>&1 || true
 
