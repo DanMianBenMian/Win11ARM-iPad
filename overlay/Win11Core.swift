@@ -70,7 +70,8 @@ final class Win11Kiosk: ObservableObject {
 
     /// Returns the built-in image shipped inside the app, if present.
     func bundledImageURL() -> URL? {
-        Bundle.main.url(forResource: "Win11ARM", withExtension: "img")
+        Bundle.main.url(forResource: "Win11ARM", withExtension: "iso")
+            ?? Bundle.main.url(forResource: "Win11ARM", withExtension: "img")
             ?? Bundle.main.url(forResource: "Win11ARM", withExtension: "qcow2")
     }
 
