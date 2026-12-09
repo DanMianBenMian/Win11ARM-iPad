@@ -74,7 +74,8 @@ struct Win11ConfigView: View {
                     Text("Guest ports 3389 (RDP) and 22 (SSH) are forwarded to the iPad host. External keyboards and mice are handled by UTM's USB/HID layer.")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("Audio (VirtIO sound)", isOn: $draft.audioEnabled)
-                    Toggle("TPM 2.0 + Secure Boot keys", isOn: $draft.tpmEnabled)
+                    Text("TPM is disabled: UTM SE on iPadOS cannot provide swtpm reliably. The tiny11 installer bypasses the TPM check.")
+                        .font(.caption).foregroundStyle(.secondary)
                 } header: {
                     Text("DEVICES")
                 }
@@ -87,6 +88,13 @@ struct Win11ConfigView: View {
                     Button("Choose firmware / image…") { showImporter = true }
                     Text("Select a Windows 11 ARM64 .iso, .img or .qcow2 from the Files app. The image is copied into the app sandbox and is not bundled in the IPA.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if isBusy {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Copying image into the app sandbox… keep this screen open.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                     if let importError {
                         Text(importError).font(.caption).foregroundStyle(.red)
                     }
@@ -114,24 +122,27 @@ struct Win11ConfigView: View {
                         .disabled(isBusy)
                 }
             }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [
-                UTType(filenameExtension: "iso") ?? .data,
-                UTType(filenameExtension: "img") ?? .data,
-                UTType(filenameExtension: "qcow2") ?? .data
-            ], allowsMultipleSelection: false) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
+        }
+        // Attach the importer to the outermost view, not the Form inside the
+        // NavigationStack. Inside a fullScreenCover the navigation layer can
+        // swallow the presentation, which looks like "selecting does nothing".
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                Task { @MainActor in
+                    isBusy = true
+                    defer { isBusy = false }
                     do {
-                        let name = try kiosk.importImage(from: url).lastPathComponent
-                        draft.imageName = name
+                        let imported = try await kiosk.importImage(from: url)
+                        draft.imageName = imported.lastPathComponent
                         importError = nil
                     } catch {
                         importError = error.localizedDescription
                     }
-                case .failure(let error):
-                    importError = error.localizedDescription
                 }
+            case .failure(let error):
+                importError = error.localizedDescription
             }
         }
     }
