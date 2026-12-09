@@ -40,6 +40,19 @@ def main():
     if FLOAT_ANCHOR not in window_text:
         sys.exit(f"FATAL: anchor {FLOAT_ANCHOR!r} missing from {window}")
 
+    # Xcode 27's iOS 27 SDK links a newer AppIntents symbol that iPadOS 27
+    # beta 2 (24A5370h) does not export, causing dyld SIGABRT at launch.
+    # UTM only uses AppIntents for shortcut dependency injection; drop it.
+    app_text = app_text.replace("import AppIntents\n", "", 1)
+    app_text = app_text.replace(
+        """        if #available(iOS 16, *) {
+            AppDependencyManager.shared.add(dependency: data)
+        }
+""",
+        "",
+        1,
+    )
+
     app_text = app_text.replace(
         ROOT_ANCHOR,
         "Win11RootView(data: data).environmentObject(data)",
