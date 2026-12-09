@@ -17,7 +17,7 @@ WIN_ISO_SHA="${WIN_ISO_SHA:-}"
 VIRTIO_URL="${VIRTIO_URL:-https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/latest-virtio/virtio-win.iso}"
 
 DISK_SIZE="${DISK_SIZE:-32G}"
-INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-5400}"   # 90 minutes
+INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-15000}"  # TCG install is slow; 4h10m
 SETTLE_SECONDS="${SETTLE_SECONDS:-300}"      # debloat time after RDP comes up
 
 mkdir -p "$WORK" "$(dirname "$OUT")"
@@ -65,9 +65,13 @@ cp "$VARS" vars.fd
 MON="$WORK/qemu-monitor.sock"
 rm -f "$MON"
 
-echo "== unattended install (HVF) =="
+# GitHub hosted macOS runners are VMs: HVF is unavailable (HV_UNSUPPORTED).
+# Use TCG with virtualization=on, which is exactly the mode the iPad will run.
+# e1000e is chosen because Windows ARM has an inbox driver, so RDP becomes
+# reachable without first installing VirtIO networking.
+echo "== unattended install (TCG, no HVF) =="
 qemu-system-aarch64 \
-  -M virt,highmem=on -accel hvf -cpu host -smp 4 -m 8192 \
+  -M virt,virtualization=on,highmem=on -accel tcg -cpu max -smp 4 -m 6144 \
   -drive if=pflash,format=raw,readonly=on,file="$CODE" \
   -drive if=pflash,format=raw,file="$VARS" \
   -device virtio-gpu-pci \
@@ -75,7 +79,7 @@ qemu-system-aarch64 \
   -drive file=win11-arm64.iso,media=cdrom,if=none,id=install -device usb-storage,drive=install \
   -drive file=staging.iso,media=cdrom,if=none,id=stage -device usb-storage,drive=stage \
   -drive file=guest.qcow2,if=none,id=hd,format=qcow2 -device nvme,drive=hd,serial=win11slim \
-  -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:3390-:3389 \
+  -nic user,model=e1000e,hostfwd=tcp:127.0.0.1:3390-:3389 \
   -monitor "unix:$MON,server,nowait" -display none -daemonize
 
 echo "== waiting for guest RDP (up to ${INSTALL_TIMEOUT}s) =="
