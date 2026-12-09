@@ -40,27 +40,43 @@ rm -rf staging
 mkdir -p staging/Slim
 cp "$ROOT/image/autounattend.xml" staging/
 cp "$ROOT/image/debloat.ps1" staging/Slim/
-VIRTMOUNT=$(hdiutil mount -nobrowse -readonly virtio-win.iso | tail -1 | cut -f1)
-if [ -z "${VIRTMOUNT:-}" ]; then
-  echo "FATAL: could not mount virtio-win.iso" >&2
-  exit 1
-fi
+UNAME_S="$(uname -s)"
 mkdir -p staging/Slim/virtio
-for d in NetKVM viogpudo viofs vioser viostor qgafx pvpanic; do
-  if [ -d "$VIRTMOUNT/$d" ]; then
-    mkdir -p "staging/Slim/virtio/$d"
-    cp -R "$VIRTMOUNT/$d/." "staging/Slim/virtio/$d/"
-  fi
-done
-hdiutil unmount "$VIRTMOUNT" >/dev/null 2>&1 || true
-hdiutil makehybrid -iso -joliet -default-volume-name WIN11SLIM -o staging.iso staging >/dev/null
+if [ "$UNAME_S" = "Darwin" ]; then
+  VIRTMOUNT=$(hdiutil mount -nobrowse -readonly virtio-win.iso | tail -1 | cut -f1)
+  [ -n "${VIRTMOUNT:-}" ] || { echo "FATAL: could not mount virtio-win.iso" >&2; exit 1; }
+  for d in NetKVM viogpudo viofs vioser viostor qgafx pvpanic; do
+    if [ -d "$VIRTMOUNT/$d" ]; then
+      mkdir -p "staging/Slim/virtio/$d"
+      cp -R "$VIRTMOUNT/$d/." "staging/Slim/virtio/$d/"
+    fi
+  done
+  hdiutil unmount "$VIRTMOUNT" >/dev/null 2>&1 || true
+  hdiutil makehybrid -iso -joliet -default-volume-name WIN11SLIM -o staging.iso staging >/dev/null
+else
+  mkdir -p virtio-mnt
+  sudo mount -o loop,ro virtio-win.iso virtio-mnt
+  for d in NetKVM viogpudo viofs vioser viostor qgafx pvpanic; do
+    if [ -d "virtio-mnt/$d" ]; then
+      mkdir -p "staging/Slim/virtio/$d"
+      cp -R "virtio-mnt/$d/." "staging/Slim/virtio/$d/"
+    fi
+  done
+  sudo umount virtio-mnt >/dev/null 2>&1 || true
+  genisoimage -o staging.iso -J -r -V WIN11SLIM staging >/dev/null
+fi
 
 echo "== creating guest disk =="
 qemu-img create -f qcow2 guest.qcow2 "$DISK_SIZE"
 
-QEMU_PREFIX="$(brew --prefix qemu)"
-CODE="$QEMU_PREFIX/share/qemu/edk2-aarch64-code.fd"
-VARS="$QEMU_PREFIX/share/qemu/edk2-arm-vars.fd"
+if [ "$UNAME_S" = "Darwin" ]; then
+  QEMU_PREFIX="$(brew --prefix qemu)"
+  CODE="$QEMU_PREFIX/share/qemu/edk2-aarch64-code.fd"
+  VARS="$QEMU_PREFIX/share/qemu/edk2-arm-vars.fd"
+else
+  CODE="/usr/share/qemu/edk2-aarch64-code.fd"
+  VARS="/usr/share/qemu/edk2-arm-vars.fd"
+fi
 cp "$VARS" vars.fd
 MON="$WORK/qemu-monitor.sock"
 rm -f "$MON"
