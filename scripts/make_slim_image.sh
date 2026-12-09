@@ -74,9 +74,16 @@ if [ "$UNAME_S" = "Darwin" ]; then
   CODE="$QEMU_PREFIX/share/qemu/edk2-aarch64-code.fd"
   VARS="$QEMU_PREFIX/share/qemu/edk2-arm-vars.fd"
 else
-  CODE="/usr/share/qemu/edk2-aarch64-code.fd"
-  VARS="/usr/share/qemu/edk2-arm-vars.fd"
+  if [ -f /usr/share/qemu-efi-aarch64/QEMU_EFI.fd ]; then
+    CODE="/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"
+    VARS="/usr/share/qemu-efi-aarch64/QEMU_VARS.fd"
+  else
+    CODE="/usr/share/qemu/edk2-aarch64-code.fd"
+    VARS="/usr/share/qemu/edk2-arm-vars.fd"
+  fi
 fi
+[ -f "$CODE" ] || { echo "FATAL: missing UEFI code $CODE" >&2; exit 1; }
+[ -f "$VARS" ] || { echo "FATAL: missing UEFI vars $VARS" >&2; exit 1; }
 cp "$VARS" vars.fd
 MON="$WORK/qemu-monitor.sock"
 rm -f "$MON"
@@ -89,7 +96,7 @@ echo "== unattended install (TCG, no HVF) =="
 qemu-system-aarch64 \
   -M virt,virtualization=on,highmem=on -accel tcg -cpu max -smp 4 -m 6144 \
   -drive if=pflash,format=raw,readonly=on,file="$CODE" \
-  -drive if=pflash,format=raw,file="$VARS" \
+  -drive if=pflash,format=raw,file="$WORK/vars.fd" \
   -device virtio-gpu-pci \
   -device qemu-xhci -device usb-kbd -device usb-tablet \
   -drive file=win11-arm64.iso,media=cdrom,if=none,id=install -device usb-storage,drive=install \
