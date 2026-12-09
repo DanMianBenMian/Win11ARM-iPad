@@ -15,7 +15,7 @@ struct Win11Settings: Codable, Equatable {
     var resolution: String = "1280x800"
     var bridgeNetwork: Bool = true
     var audioEnabled: Bool = true
-    var tpmEnabled: Bool = true
+    var tpmEnabled: Bool = false
     var forceMulticore: Bool = true
     var imageName: String?
 }
@@ -75,20 +75,28 @@ final class Win11Kiosk: ObservableObject {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Imports a user-provided image into the app sandbox.
-    func importImage(from url: URL) throws -> URL {
+    /// Imports a user-provided image into the app sandbox. The copy runs off
+    /// the MainActor: a multi-gigabyte synchronous copy blocks SwiftUI and
+    /// gets the process killed by the iOS watchdog (looks like "no response").
+    func importImage(from url: URL) async throws -> URL {
         let didStart = url.startAccessingSecurityScopedResource()
         defer { if didStart { url.stopAccessingSecurityScopedResource() } }
         let dir = try imagesDirectory()
-        let name = "Win11ARM-imported." + url.pathExtension.lowercased()
+        let ext = url.pathExtension.lowercased()
+        let name = "Win11ARM-imported." + (ext.isEmpty ? "iso" : ext)
         let target = dir.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: target.path) {
-            try FileManager.default.removeItem(at: target)
-        }
-        try FileManager.default.copyItem(at: url, to: target)
-        settings.imageName = name
-        if let data = try? JSONEncoder().encode(settings) {
-            defaults.set(data, forKey: settingsKey)
+        try await Task.detached(priority: .userInitiated) {
+            let fm = FileManager.default
+            if fm.fileExists(atPath: target.path) {
+                try fm.removeItem(at: target)
+            }
+            try fm.copyItem(at: url, to: target)
+        }.value
+        await MainActor.run {
+            settings.imageName = name
+            if let data = try? JSONEncoder().encode(settings) {
+                defaults.set(data, forKey: settingsKey)
+            }
         }
         return target
     }
@@ -259,10 +267,17 @@ struct Win11RootView: View {
     }
 
     private func ensureVM() async throws {
-        if data.virtualMachines.contains(where: {
+        // A VM created by an older build may still have TPM enabled and will
+        // crash the app on launch. Drop it so the corrected config is rebuilt.
+        if let stale = data.virtualMachines.first(where: {
             $0.config?.information.name == Win11Kiosk.vmName
         }) {
-            return
+            let badTPM = (stale.config as? UTMQemuConfiguration)?.qemu.hasTPMDevice == true
+            if badTPM {
+                try await data.delete(vm: stale)
+            } else {
+                return
+            }
         }
         let image = try kiosk.resolvedImageURL()
         let config = Win11VMBuilder.makeConfiguration(settings: kiosk.settings, imageURL: image)
