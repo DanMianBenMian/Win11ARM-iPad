@@ -1,0 +1,100 @@
+#!/bin/bash
+# Builds a slim, ready-to-boot Windows 11 Pro ARM64 qcow2 on an Apple-silicon
+# macOS runner. Uses HVF for the one-time install (fast), then ships a
+# compressed qcow2 for the no-JIT TCG guest.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="${WORK:-$ROOT/.imagebuild}"
+OUT="${OUT:-$ROOT/bundled/Win11ARM.qcow2}"
+PARTS="${PARTS:-16}"
+
+WIN_ISO_URL="${WIN_ISO_URL:-https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENT_CONSUMER_a64fre_en-us.iso}"
+WIN_ISO_SHA="${WIN_ISO_SHA:-32cde0071ed8086b29bb6c8c3bf17ba9e3cdf43200537434a811a9b6cc2711a1}"
+VIRTIO_URL="${VIRTIO_URL:-https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/latest-virtio/virtio-win.iso}"
+
+DISK_SIZE="${DISK_SIZE:-32G}"
+INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-5400}"   # 90 minutes
+SETTLE_SECONDS="${SETTLE_SECONDS:-300}"      # debloat time after RDP comes up
+
+mkdir -p "$WORK" "$(dirname "$OUT")"
+cd "$WORK"
+
+echo "== downloading Windows 11 ARM64 ISO (concurrent, resumable) =="
+python3 "$ROOT/scripts/fast_download.py" "$WIN_ISO_URL" win11-arm64.iso --parts "$PARTS" --sha256 "$WIN_ISO_SHA"
+
+echo "== downloading virtio-win drivers =="
+python3 "$ROOT/scripts/fast_download.py" "$VIRTIO_URL" virtio-win.iso --parts "$PARTS"
+
+echo "== staging unattended ISO =="
+rm -rf staging
+mkdir -p staging/Slim
+cp "$ROOT/image/autounattend.xml" staging/
+cp "$ROOT/image/debloat.ps1" staging/Slim/
+VIRTMOUNT=$(hdiutil mount -nobrowse -readonly virtio-win.iso | tail -1 | cut -f1)
+if [ -z "${VIRTMOUNT:-}" ]; then
+  echo "FATAL: could not mount virtio-win.iso" >&2
+  exit 1
+fi
+mkdir -p staging/Slim/virtio
+for d in NetKVM viogpudo viofs vioser viostor qgafx pvpanic; do
+  if [ -d "$VIRTMOUNT/$d" ]; then
+    mkdir -p "staging/Slim/virtio/$d"
+    cp -R "$VIRTMOUNT/$d/." "staging/Slim/virtio/$d/"
+  fi
+done
+hdiutil unmount "$VIRTMOUNT" >/dev/null 2>&1 || true
+hdiutil makehybrid -iso -joliet -default-volume-name WIN11SLIM -o staging.iso staging >/dev/null
+
+echo "== creating guest disk =="
+qemu-img create -f qcow2 guest.qcow2 "$DISK_SIZE"
+
+QEMU_PREFIX="$(brew --prefix qemu)"
+CODE="$QEMU_PREFIX/share/qemu/edk2-aarch64-code.fd"
+VARS="$QEMU_PREFIX/share/qemu/edk2-arm-vars.fd"
+cp "$VARS" vars.fd
+MON="$WORK/qemu-monitor.sock"
+rm -f "$MON"
+
+echo "== unattended install (HVF) =="
+qemu-system-aarch64 \
+  -M virt,highmem=on -accel hvf -cpu host -smp 4 -m 8192 \
+  -drive if=pflash,format=raw,readonly=on,file="$CODE" \
+  -drive if=pflash,format=raw,file="$VARS" \
+  -device virtio-gpu-pci \
+  -device qemu-xhci -device usb-kbd -device usb-tablet \
+  -drive file=win11-arm64.iso,media=cdrom,if=none,id=install -device usb-storage,drive=install \
+  -drive file=staging.iso,media=cdrom,if=none,id=stage -device usb-storage,drive=stage \
+  -drive file=guest.qcow2,if=none,id=hd,format=qcow2 -device nvme,drive=hd,serial=win11slim \
+  -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:3390-:3389 \
+  -monitor "unix:$MON,server,nowait" -display none -daemonize
+
+echo "== waiting for guest RDP (up to ${INSTALL_TIMEOUT}s) =="
+deadline=$(( $(date +%s) + INSTALL_TIMEOUT ))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+  if nc -z 127.0.0.1 3390 >/dev/null 2>&1; then
+    echo "RDP is up; waiting ${SETTLE_SECONDS}s for debloat"
+    sleep "$SETTLE_SECONDS"
+    break
+  fi
+  sleep 20
+done
+if ! nc -z 127.0.0.1 3390 >/dev/null 2>&1; then
+  echo "FATAL: guest never exposed RDP" >&2
+  echo "system_powerdown" | nc -U "$MON" >/dev/null 2>&1 || true
+  exit 1
+fi
+
+echo "== shutting guest down =="
+echo "system_powerdown" | nc -U "$MON" >/dev/null 2>&1 || true
+for _ in $(seq 1 60); do
+  if [ ! -S "$MON" ]; then break; fi
+  sleep 5
+done
+echo "system_powerdown" | nc -U "$MON" >/dev/null 2>&1 || true
+sleep 10
+
+echo "== compressing image =="
+qemu-img convert -pc -O qcow2 guest.qcow2 "$OUT"
+ls -lh "$OUT"
+echo "SLIM_IMAGE=$OUT"
