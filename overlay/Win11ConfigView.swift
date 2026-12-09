@@ -80,12 +80,12 @@ struct Win11ConfigView: View {
                 }
 
                 Section {
-                    LabeledContent("Image") {
-                        Text(kiosk.settings.imageName ?? "Not configured")
+                    LabeledContent("Firmware") {
+                        Text(draft.imageName ?? kiosk.settings.imageName ?? "Not selected")
                             .lineLimit(1).foregroundStyle(.secondary)
                     }
-                    Button("Import guest image…") { showImporter = true }
-                    Text("A Windows 11 ARM64 image is bundled with the app when available. You can replace it with a local .img or .qcow2 file.")
+                    Button("Choose firmware / image…") { showImporter = true }
+                    Text("Select a Windows 11 ARM64 .iso, .img or .qcow2 from the Files app. The image is copied into the app sandbox and is not bundled in the IPA.")
                         .font(.caption).foregroundStyle(.secondary)
                     if let importError {
                         Text(importError).font(.caption).foregroundStyle(.red)
@@ -115,6 +115,7 @@ struct Win11ConfigView: View {
                 }
             }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [
+                UTType(filenameExtension: "iso") ?? .data,
                 UTType(filenameExtension: "img") ?? .data,
                 UTType(filenameExtension: "qcow2") ?? .data
             ], allowsMultipleSelection: false) { result in
