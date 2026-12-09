@@ -5,6 +5,7 @@ set -euo pipefail
 IPA="${1:?usage: inject_image.sh BASE.ipa IMAGE.qcow2 OUT.ipa}"
 IMAGE="${2:?missing image}"
 OUT="${3:?missing output}"
+DEST_NAME="${4:-Win11ARM.qcow2}"
 WORK="${WORK:-.inject-work}"
 
 rm -rf "$WORK"
@@ -18,8 +19,8 @@ if [ -z "$APP" ]; then
   exit 1
 fi
 echo "app=$APP"
-cp "$IMAGE" "$APP/Win11ARM.qcow2"
-ls -lh "$APP/Win11ARM.qcow2"
+cp "$IMAGE" "$APP/$DEST_NAME"
+ls -lh "$APP/$DEST_NAME"
 
 rm -f "$OUT"
 zip -q -r "$OUT" Payload -x '._*' '.DS_Store' '__MACOSX*'
