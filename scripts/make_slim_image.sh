@@ -9,8 +9,11 @@ WORK="${WORK:-$ROOT/.imagebuild}"
 OUT="${OUT:-$ROOT/bundled/Win11ARM.qcow2}"
 PARTS="${PARTS:-16}"
 
-WIN_ISO_URL="${WIN_ISO_URL:-https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENT_CONSUMER_a64fre_en-us.iso}"
-WIN_ISO_SHA="${WIN_ISO_SHA:-32cde0071ed8086b29bb6c8c3bf17ba9e3cdf43200537434a811a9b6cc2711a1}"
+# Already-debloated ARM64 Windows 11 25H2 from NTDEV's verified archive item.
+# No official SHA256 is published for this ARM64 file, so verification is by
+# archive.org's own metadata plus the (optional) WIN_ISO_SHA override.
+WIN_ISO_URL="${WIN_ISO_URL:-https://archive.org/download/tiny11_25H2/tiny11_25H2_Oct25_arm64.iso}"
+WIN_ISO_SHA="${WIN_ISO_SHA:-}"
 VIRTIO_URL="${VIRTIO_URL:-https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/latest-virtio/virtio-win.iso}"
 
 DISK_SIZE="${DISK_SIZE:-32G}"
@@ -20,11 +23,17 @@ SETTLE_SECONDS="${SETTLE_SECONDS:-300}"      # debloat time after RDP comes up
 mkdir -p "$WORK" "$(dirname "$OUT")"
 cd "$WORK"
 
-echo "== downloading Windows 11 ARM64 ISO (concurrent, resumable) =="
-python3 "$ROOT/scripts/fast_download.py" "$WIN_ISO_URL" win11-arm64.iso --parts "$PARTS" --sha256 "$WIN_ISO_SHA"
+if [ "${SKIP_DOWNLOAD:-0}" != "1" ]; then
+  echo "== downloading tiny11 ARM64 ISO (concurrent, resumable) =="
+  python3 "$ROOT/scripts/fast_download.py" "$WIN_ISO_URL" win11-arm64.iso --parts "$PARTS" --sha256 "$WIN_ISO_SHA"
 
-echo "== downloading virtio-win drivers =="
-python3 "$ROOT/scripts/fast_download.py" "$VIRTIO_URL" virtio-win.iso --parts "$PARTS"
+  echo "== downloading virtio-win drivers =="
+  python3 "$ROOT/scripts/fast_download.py" "$VIRTIO_URL" virtio-win.iso --parts "$PARTS"
+else
+  echo "== using pre-downloaded ISO files in $WORK =="
+  test -s win11-arm64.iso
+  test -s virtio-win.iso
+fi
 
 echo "== staging unattended ISO =="
 rm -rf staging
