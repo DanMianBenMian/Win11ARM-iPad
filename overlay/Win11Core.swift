@@ -68,36 +68,11 @@ final class Win11Kiosk: ObservableObject {
         return dir
     }
 
-    /// Returns the built-in image shipped inside the app, if present.
-    func bundledImageURL() -> URL? {
-        Bundle.main.url(forResource: "Win11ARM", withExtension: "iso")
-            ?? Bundle.main.url(forResource: "Win11ARM", withExtension: "img")
-            ?? Bundle.main.url(forResource: "Win11ARM", withExtension: "qcow2")
-    }
-
-    /// Resolves the image the VM should boot from, copying the bundled image
-    /// into the app's Documents on first run so UTM can save it into the VM bundle.
+    /// Firmware is no longer bundled. The user selects it in the config screen.
     func resolvedImageURL() throws -> URL? {
-        let dir = try imagesDirectory()
-        if let name = settings.imageName {
-            let url = dir.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: url.path) {
-                return url
-            }
-        }
-        if let bundled = bundledImageURL() {
-            let name = "Win11ARM." + bundled.pathExtension
-            let target = dir.appendingPathComponent(name)
-            if !FileManager.default.fileExists(atPath: target.path) {
-                try FileManager.default.copyItem(at: bundled, to: target)
-            }
-            settings.imageName = name
-            if let data = try? JSONEncoder().encode(settings) {
-                defaults.set(data, forKey: settingsKey)
-            }
-            return target
-        }
-        return nil
+        guard let name = settings.imageName else { return nil }
+        let url = try imagesDirectory().appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     /// Imports a user-provided image into the app sandbox.
@@ -128,7 +103,6 @@ final class Win11Kiosk: ObservableObject {
 final class Win11VolumeKeyDetector: NSObject, ObservableObject {
     @Published var didPress = false
     private var observation: NSKeyValueObservation?
-    private var lastVolume: Float = 0
     private var activated = false
 
     func start() {
@@ -139,13 +113,13 @@ final class Win11VolumeKeyDetector: NSObject, ObservableObject {
         try? session.setCategory(.playback, options: [.mixWithOthers])
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
-        lastVolume = session.outputVolume
+        // Do not mutate MainActor state from the KVO callback. Use the
+        // system-provided oldValue and hop back to the MainActor explicitly.
         observation = session.observe(\.outputVolume, options: [.old, .new]) { [weak self] audioSession, change in
+            guard let oldValue = change.oldValue else { return }
             let newValue = audioSession.outputVolume
-            let oldValue = change.oldValue ?? self?.lastVolume ?? newValue
             guard abs(newValue - oldValue) > 0.005 else { return }
-            self?.lastVolume = newValue
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 self?.didPress = true
             }
         }
@@ -193,7 +167,11 @@ struct Win11RootView: View {
                 scheduleBoot(after: 5)
             } else {
                 statusMessage = "Press any volume button to configure."
-                showConfig = true
+                // Presenting a fullScreenCover from within onAppear can crash
+                // SwiftUI on iPadOS 27; defer to the next run-loop turn.
+                Task { @MainActor in
+                    showConfig = true
+                }
             }
         }
         .onDisappear {
