@@ -26,10 +26,13 @@ enum Win11VMBuilder {
 
         var qemu = config.qemu
         qemu.hasUefiBoot = true
-        qemu.hasTPMDevice = settings.tpmEnabled
+        // UTM SE on iPadOS cannot reliably provide swtpm; enabling it makes
+        // the guest fail TPM access and kills the process. tiny11 does not
+        // need TPM because LabConfig bypass is baked into the installer.
+        qemu.hasTPMDevice = false
         qemu.hasRNGDevice = true
         qemu.hasBalloonDevice = true
-        qemu.hasPreloadedSecureBootKeys = settings.tpmEnabled
+        qemu.hasPreloadedSecureBootKeys = false
         qemu.hasPS2Controller = false
         qemu.hasHypervisor = false
         qemu.hasTSO = false
