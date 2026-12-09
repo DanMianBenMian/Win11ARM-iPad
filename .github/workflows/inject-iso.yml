@@ -49,7 +49,7 @@ jobs:
           sudo chmod -R u+w isoroot
           cp "$GITHUB_WORKSPACE/image/autounattend.xml" isoroot/autounattend.xml
           cp -R "$GITHUB_WORKSPACE/image/Slim" isoroot/Slim 2>/dev/null || true
-          genisoimage -o staged.iso -J -r -V WIN11ARM isoroot >/dev/null
+          genisoimage -allow-limited-size -udf -iso-level 3 -o staged.iso -J -r -V WIN11ARM isoroot >/dev/null
           mv staged.iso Win11ARM.iso
           ls -lh Win11ARM.iso
 
