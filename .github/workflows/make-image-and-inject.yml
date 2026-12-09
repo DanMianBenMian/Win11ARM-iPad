@@ -14,7 +14,7 @@ permissions:
 jobs:
   image:
     name: Download tiny11, unattended install, inject into IPA
-    runs-on: xcode-27
+    runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
       - name: Checkout scripts
@@ -24,7 +24,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew install qemu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm qemu-utils genisoimage netcat-openbsd
           qemu-system-aarch64 --version | head -1
 
       - name: Start background tiny11 download (16 segments, resumable)
