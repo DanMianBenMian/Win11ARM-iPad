@@ -60,9 +60,11 @@ jobs:
           s = open(p, encoding='utf-8').read()
           old = 'ARCHS="$ARCH" -configuration Release'
           assert old in s, 'build_utm.sh anchor missing'
-          s = s.replace(old, 'ARCHS="$ARCH" IPHONEOS_DEPLOYMENT_TARGET=27.0 -configuration Release', 1)
+          new = ('ARCHS="$ARCH" IPHONEOS_DEPLOYMENT_TARGET=27.0 '
+                 'OTHER_LDFLAGS="-weak_framework AppIntents" -configuration Release')
+          s = s.replace(old, new, 1)
           open(p, 'w', encoding='utf-8').write(s)
-          print('deployment target pinned to iOS 27')
+          print('deployment target pinned to iOS 27; AppIntents weak-linked')
           PY
           grep -q "Win11RootView" utm/Platform/iOS/UTMApp.swift
           grep -q "Win11FloatingKeyboardModifier" utm/Platform/iOS/VMWindowView.swift
