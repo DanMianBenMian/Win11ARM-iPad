@@ -18,7 +18,7 @@ VIRTIO_URL="${VIRTIO_URL:-https://fedorapeople.org/groups/virt/virtio-win/direct
 
 DISK_SIZE="${DISK_SIZE:-32G}"
 INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-15000}"  # TCG install is slow; 4h10m
-SETTLE_SECONDS="${SETTLE_SECONDS:-300}"      # debloat time after RDP comes up
+SETTLE_SECONDS="${SETTLE_SECONDS:-60}"       # grace period after completion marker
 
 mkdir -p "$WORK" "$(dirname "$OUT")"
 cd "$WORK"
@@ -82,21 +82,29 @@ qemu-system-aarch64 \
   -nic user,model=e1000e,hostfwd=tcp:127.0.0.1:3390-:3389 \
   -monitor "unix:$MON,server,nowait" -display none -daemonize
 
-echo "== waiting for guest RDP (up to ${INSTALL_TIMEOUT}s) =="
+# hostfwd opens the host port immediately, so RDP reachability is NOT a
+# completion signal. The guest calls http://10.0.2.2:8000/done at first logon
+# after debloat; wait for that marker instead.
+rm -f done.marker
+nohup python3 "$ROOT/scripts/marker_server.py" "$WORK/done.marker" > marker-server.log 2>&1 &
+MARKER_PID=$!
+echo "== waiting for guest completion marker (up to ${INSTALL_TIMEOUT}s) =="
 deadline=$(( $(date +%s) + INSTALL_TIMEOUT ))
 while [ "$(date +%s)" -lt "$deadline" ]; do
-  if nc -z 127.0.0.1 3390 >/dev/null 2>&1; then
-    echo "RDP is up; waiting ${SETTLE_SECONDS}s for debloat"
+  if [ -f done.marker ]; then
+    echo "guest signalled completion"
     sleep "$SETTLE_SECONDS"
     break
   fi
   sleep 20
 done
-if ! nc -z 127.0.0.1 3390 >/dev/null 2>&1; then
-  echo "FATAL: guest never exposed RDP" >&2
+if [ ! -f done.marker ]; then
+  echo "FATAL: guest never signalled completion" >&2
   echo "system_powerdown" | nc -U "$MON" >/dev/null 2>&1 || true
+  kill "$MARKER_PID" >/dev/null 2>&1 || true
   exit 1
 fi
+kill "$MARKER_PID" >/dev/null 2>&1 || true
 
 echo "== shutting guest down =="
 echo "system_powerdown" | nc -U "$MON" >/dev/null 2>&1 || true
@@ -106,6 +114,16 @@ for _ in $(seq 1 60); do
 done
 echo "system_powerdown" | nc -U "$MON" >/dev/null 2>&1 || true
 sleep 10
+
+# QEMU sometimes keeps the qcow2 write lock after system_powerdown under TCG.
+# Make sure no process still holds the image before qemu-img convert.
+pkill -f "qemu-system-aarch64.*guest.qcow2" >/dev/null 2>&1 || true
+for _ in $(seq 1 30); do
+  if ! pgrep -f "qemu-system-aarch64.*guest.qcow2" >/dev/null 2>&1; then break; fi
+  sleep 2
+done
+pkill -9 -f "qemu-system-aarch64.*guest.qcow2" >/dev/null 2>&1 || true
+sleep 2
 
 echo "== compressing image =="
 qemu-img convert -pc -O qcow2 guest.qcow2 "$OUT"
