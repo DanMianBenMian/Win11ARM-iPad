@@ -1,0 +1,93 @@
+// Builds a Windows 11 Pro ARM64 QEMU machine using UTM's own configuration
+// model. UTM automatically adds virtualization=on / gic-version=3 / split-wx=on
+// for aarch64 TCG guests, which is what Windows ARM needs to boot without JIT.
+
+import Foundation
+
+@MainActor
+enum Win11VMBuilder {
+    static func makeConfiguration(settings: Win11Settings, imageURL: URL?) -> UTMQemuConfiguration {
+        let config = UTMQemuConfiguration()
+
+        var info = config.information
+        info.name = Win11Kiosk.vmName
+        info.notes = "Windows 11 Pro ARM64 · iPadOS 27 · TCG interpreter · JIT disabled"
+        config.information = info
+
+        var system = config.system
+        system.architecture = .aarch64
+        system.target = QEMUTarget_aarch64.virt
+        system.cpu = QEMUCPU_aarch64.cortex_a76
+        system.cpuCount = min(max(settings.cpuCount, 0), 4)
+        system.memorySize = min(max(settings.memoryMiB, 2048), 16384)
+        system.isForceMulticore = settings.cpuCount > 1 && settings.forceMulticore
+        system.jitCacheSize = 0
+        config.system = system
+
+        var qemu = config.qemu
+        qemu.hasUefiBoot = true
+        qemu.hasTPMDevice = settings.tpmEnabled
+        qemu.hasRNGDevice = true
+        qemu.hasBalloonDevice = true
+        qemu.hasPreloadedSecureBootKeys = settings.tpmEnabled
+        qemu.hasPS2Controller = false
+        qemu.hasHypervisor = false
+        qemu.hasTSO = false
+        qemu.machinePropertyOverride = nil
+        qemu.additionalArguments = []
+        config.qemu = qemu
+
+        var drive = UTMQemuConfigurationDrive()
+        drive.imageType = .disk
+        drive.interface = .nvme
+        drive.interfaceVersion = UTMQemuConfigurationDrive.latestInterfaceVersion
+        drive.sizeMib = 65536
+        drive.isReadOnly = false
+        drive.isExternal = false
+        drive.isRawImage = imageURL?.pathExtension.lowercased() == "img"
+        drive.imageURL = imageURL
+        config.drives = [drive]
+
+        var display = UTMQemuConfigurationDisplay()
+        display.hardware = QEMUDisplayDevice_aarch64.virtio_gpu_device
+        display.vgaRamMib = 64
+        display.isDynamicResolution = true
+        display.upscalingFilter = .linear
+        display.downscalingFilter = .linear
+        config.displays = [display]
+
+        var network = UTMQemuConfigurationNetwork()
+        network.mode = settings.bridgeNetwork ? .emulated : .emulated
+        network.hardware = QEMUNetworkDevice_aarch64.virtio_net_device
+        network.isIsolateFromHost = false
+        if settings.bridgeNetwork {
+            var rdp = UTMQemuConfigurationPortForward()
+            rdp.protocol = .tcp
+            rdp.hostPort = 3389
+            rdp.guestPort = 3389
+            var ssh = UTMQemuConfigurationPortForward()
+            ssh.protocol = .tcp
+            ssh.hostPort = 2222
+            ssh.guestPort = 22
+            network.portForward = [rdp, ssh]
+        } else {
+            network.portForward = []
+        }
+        config.networks = [network]
+
+        if settings.audioEnabled {
+            var sound = UTMQemuConfigurationSound()
+            sound.hardware = QEMUSoundDevice_aarch64.virtio_sound_device
+            config.sound = [sound]
+        } else {
+            config.sound = []
+        }
+
+        var input = config.input
+        input.usbBusSupport = .usb3_0
+        input.hasUsbSharing = false
+        config.input = input
+
+        return config
+    }
+}
