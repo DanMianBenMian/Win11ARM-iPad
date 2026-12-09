@@ -16,6 +16,12 @@ jobs:
       - name: Checkout overlay
         uses: actions/checkout@v4
 
+      - name: Install packaging tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install ldid
+
       - name: Clone pinned UTM with submodules
         shell: bash
         run: |
