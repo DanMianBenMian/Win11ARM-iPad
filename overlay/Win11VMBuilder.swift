@@ -47,18 +47,21 @@ enum Win11VMBuilder {
         disk.isRawImage = false
         disk.imageURL = nil
 
-        // The built-in tiny11 ARM64 installer ISO is mounted as a USB CD so
-        // the guest can run its unattended setup on first boot. UTM copies
-        // the bundled file into the VM bundle when the config is created.
-        var installer = UTMQemuConfigurationDrive()
-        installer.imageType = .cd
-        installer.interface = .usb
-        installer.isReadOnly = true
-        installer.isExternal = false
-        installer.isRawImage = true
-        installer.imageURL = imageURL ?? Bundle.main.url(forResource: "Win11ARM", withExtension: "iso")
-
-        config.drives = [disk, installer]
+        // Firmware is chosen by the user in the config screen. Never add a CD
+        // drive without an image: an internal drive with no imageName cannot
+        // be decoded from config.plist and is a likely launch-crash source.
+        var drives = [disk]
+        if let imageURL {
+            var installer = UTMQemuConfigurationDrive()
+            installer.imageType = .cd
+            installer.interface = .usb
+            installer.isReadOnly = true
+            installer.isExternal = false
+            installer.isRawImage = true
+            installer.imageURL = imageURL
+            drives.append(installer)
+        }
+        config.drives = drives
 
         var display = UTMQemuConfigurationDisplay()
         display.hardware = QEMUDisplayDevice_aarch64.virtio_gpu_device
