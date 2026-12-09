@@ -46,6 +46,7 @@ jobs:
           sudo mount -o loop,ro Win11ARM.iso mnt
           cp -a mnt/. isoroot/
           sudo umount mnt
+          sudo chmod -R u+w isoroot
           cp "$GITHUB_WORKSPACE/image/autounattend.xml" isoroot/autounattend.xml
           cp -R "$GITHUB_WORKSPACE/image/Slim" isoroot/Slim 2>/dev/null || true
           genisoimage -o staged.iso -J -r -V WIN11ARM isoroot >/dev/null
