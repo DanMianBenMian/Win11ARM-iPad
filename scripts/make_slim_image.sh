@@ -83,14 +83,16 @@ else
   fi
 fi
 [ -f "$CODE" ] || { echo "FATAL: missing UEFI code $CODE" >&2; exit 1; }
-if [ ! -f "$VARS" ]; then
-  # Debian/Ubuntu's qemu-efi-aarch64 ships only QEMU_EFI.fd. A zero-filled
-  # 64 KiB vars file is a valid blank NVRAM image for EDK2.
-  echo "UEFI vars file not shipped; creating blank 64 KiB NVRAM"
-  VARS="$WORK/blank-vars.fd"
-  dd if=/dev/zero of="$VARS" bs=1024 count=64 status=none
+
+# QEMU's aarch64 'virt' machine requires both pflash backends to be 64 MiB.
+# Distro firmware images are only 2 MiB, so pad them without changing the
+# firmware payload at the start of the file.
+truncate -s 64M "$WORK/code.fd"
+dd if="$CODE" of="$WORK/code.fd" conv=notrunc status=none
+truncate -s 64M "$WORK/vars.fd"
+if [ -f "$VARS" ]; then
+  dd if="$VARS" of="$WORK/vars.fd" conv=notrunc status=none
 fi
-cp "$VARS" vars.fd
 MON="$WORK/qemu-monitor.sock"
 rm -f "$MON"
 
@@ -101,7 +103,7 @@ rm -f "$MON"
 echo "== unattended install (TCG, no HVF) =="
 qemu-system-aarch64 \
   -M virt,virtualization=on,highmem=on -accel tcg -cpu max -smp 4 -m 6144 \
-  -drive if=pflash,format=raw,readonly=on,file="$CODE" \
+  -drive if=pflash,format=raw,readonly=on,file="$WORK/code.fd" \
   -drive if=pflash,format=raw,file="$WORK/vars.fd" \
   -device virtio-gpu-pci \
   -device qemu-xhci -device usb-kbd -device usb-tablet \
