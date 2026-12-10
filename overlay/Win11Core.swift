@@ -112,6 +112,8 @@ final class Win11Kiosk: ObservableObject {
 final class Win11VolumeKeyDetector: NSObject, ObservableObject {
     @Published var didPress = false
     private var observation: NSKeyValueObservation?
+    private var volumeNote: NSObjectProtocol?
+    private var lastButtonPress: Date?
     private var activated = false
 
     func start() {
@@ -122,20 +124,43 @@ final class Win11VolumeKeyDetector: NSObject, ObservableObject {
         try? session.setCategory(.playback, options: [.mixWithOthers])
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
-        // Do not mutate MainActor state from the KVO callback. Use the
-        // system-provided oldValue and hop back to the MainActor explicitly.
+
+        // Primary: the system volume-change notification carries a reason.
+        // "VolumeChangeViaVolumeButton" is emitted only by physical buttons.
+        volumeNote = NotificationCenter.default.addObserver(
+            forName: Notification.Name("AVSystemController_SystemVolumeDidChangeNotification"),
+            object: nil, queue: .main
+        ) { [weak self] note in
+            let reason = note.userInfo?["AVSystemController_ChangeReason"] as? String ?? ""
+            guard reason.contains("VolumeButton") else { return }
+            Task { @MainActor in
+                self?.lastButtonPress = Date()
+                self?.didPress = true
+            }
+        }
+
+        // Fallback for beta builds that omit the reason key: volume delta.
+        // Suppressed for 1s after a confirmed physical-button event.
         observation = session.observe(\.outputVolume, options: [.old, .new]) { [weak self] audioSession, change in
             guard let oldValue = change.oldValue else { return }
             let newValue = audioSession.outputVolume
             guard abs(newValue - oldValue) > 0.005 else { return }
             Task { @MainActor in
-                self?.didPress = true
+                guard let self else { return }
+                if let last = self.lastButtonPress, Date().timeIntervalSince(last) < 1.0 { return }
+                self.didPress = true
             }
         }
     }
 
     func consume() {
         didPress = false
+    }
+
+    deinit {
+        if let volumeNote {
+            NotificationCenter.default.removeObserver(volumeNote)
+        }
     }
 }
 
@@ -146,7 +171,6 @@ struct Win11RootView: View {
     let data: UTMData
     @StateObject private var kiosk = Win11Kiosk()
     @StateObject private var volume = Win11VolumeKeyDetector()
-    @StateObject private var fileShim = GlobalFileImporterShim()
     @State private var showConfig = false
     @State private var session: VMSessionState?
     @State private var identifier: VMSessionState.WindowID?
@@ -167,23 +191,16 @@ struct Win11RootView: View {
                 Win11GateView(message: statusMessage, countdown: countdown, onConfigure: openConfig)
             }
         }
-        // UTM's own workaround for the iPadOS fileImporter bug: one importer
-        // on the root view, driven through an environment shim by children.
-        .fileImporter(isPresented: $fileShim.isPresented,
-                      allowedContentTypes: fileShim.allowedContentTypes,
-                      onCompletion: fileShim.onCompletion)
-        .environmentObject(fileShim)
         .fullScreenCover(isPresented: $showConfig) {
             Win11ConfigView(kiosk: kiosk, data: data, isPresented: $showConfig)
                 .environmentObject(data)
-                .environmentObject(fileShim)
         }
         .onAppear {
             volume.start()
             if kiosk.isConfigured {
                 scheduleBoot(after: 5)
             } else {
-                statusMessage = "Tap anywhere or press any volume button to configure."
+                statusMessage = "Press any volume button to configure."
                 // Presenting a fullScreenCover from within onAppear can crash
                 // SwiftUI on iPadOS 27; defer to the next run-loop turn.
                 Task { @MainActor in
@@ -313,13 +330,10 @@ struct Win11GateView: View {
                 Image(systemName: "windows")
                     .font(.system(size: 46, weight: .thin))
                     .foregroundStyle(.white.opacity(0.55))
-                Text("Tap anywhere or press any volume button to configure.")
+                Text("Press any volume button to configure.")
                     .font(.system(size: 20, weight: .semibold, design: .default))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
-                Button("Configure…") { onConfigure() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
                 if let countdown {
                     Text("Booting in \(countdown)s")
                         .font(.system(size: 15, weight: .medium, design: .monospaced))
