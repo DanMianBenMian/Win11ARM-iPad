@@ -1,7 +1,30 @@
-// Configuration screen shown on first launch and whenever a volume key is pressed.
+// Configuration screen shown on first launch and whenever the gate is tapped.
 
 import SwiftUI
-import UniformTypeIdentifiers
+import UIKit
+
+// SwiftUI's .fileImporter can be swallowed by a fullScreenCover on iPadOS 27.
+// Present UIDocumentPickerViewController directly instead.
+private final class Win11DocumentPickerDelegate: NSObject, UIDocumentPickerDelegate, ObservableObject {
+    var onPick: ((URL) -> Void)?
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        onPick?(url)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
+}
+
+private extension UIApplication {
+    var winTopViewController: UIViewController? {
+        connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }?
+            .rootViewController
+    }
+}
 
 @MainActor
 struct Win11ConfigView: View {
@@ -10,9 +33,9 @@ struct Win11ConfigView: View {
     @Binding var isPresented: Bool
 
     @State private var draft: Win11Settings
-    @State private var showImporter = false
     @State private var importError: String?
     @State private var isBusy = false
+    @StateObject private var pickerDelegate = Win11DocumentPickerDelegate()
 
     private let resolutions = ["1024x768", "1280x800", "1600x900", "1920x1080"]
 
@@ -54,6 +77,11 @@ struct Win11ConfigView: View {
                         Text("Higher values are safer for Windows; the iPad may terminate the app if overallocated.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    Picker("Disk capacity", selection: $draft.diskSizeGiB) {
+                        ForEach([32, 64, 128, 256], id: \.self) { Text("\($0) GiB").tag($0) }
+                    }
+                    Text("Virtual disk size, allocated on first boot. 32 GiB minimum for Windows 11.")
+                        .font(.caption).foregroundStyle(.secondary)
                     Picker("CPU cores", selection: $draft.cpuCount) {
                         Text("Auto (1)").tag(0)
                         Text("1 core").tag(1)
@@ -71,10 +99,10 @@ struct Win11ConfigView: View {
 
                 Section {
                     Toggle("Bridged network (NAT + port forwards)", isOn: $draft.bridgeNetwork)
-                    Text("Guest ports 3389 (RDP) and 22 (SSH) are forwarded to the iPad host. External keyboards and mice are handled by UTM's USB/HID layer.")
+                    Text("Guest ports 3389 (RDP) and 22 (SSH) are forwarded to the iPad host.")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("Audio (VirtIO sound)", isOn: $draft.audioEnabled)
-                    Text("TPM is disabled: UTM SE on iPadOS cannot provide swtpm reliably. The tiny11 installer bypasses the TPM check.")
+                    Text("TPM is always off: UTM SE on iPadOS cannot provide swtpm reliably. The tiny11 installer bypasses the TPM check.")
                         .font(.caption).foregroundStyle(.secondary)
                 } header: {
                     Text("DEVICES")
@@ -85,13 +113,13 @@ struct Win11ConfigView: View {
                         Text(draft.imageName ?? kiosk.settings.imageName ?? "Not selected")
                             .lineLimit(1).foregroundStyle(.secondary)
                     }
-                    Button("Choose firmware / image…") { showImporter = true }
-                    Text("Select a Windows 11 ARM64 .iso, .img or .qcow2 from the Files app. The image is copied into the app sandbox and is not bundled in the IPA.")
+                    Button("Choose firmware / image…") { presentPicker() }
+                    Text("Select a Windows 11 ARM64 .iso, .img or .qcow2 from the Files app. The image is copied into the app sandbox.")
                         .font(.caption).foregroundStyle(.secondary)
                     if isBusy {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Copying image into the app sandbox… keep this screen open.")
+                            Text("Copying image into the sandbox… keep this screen open.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -123,28 +151,26 @@ struct Win11ConfigView: View {
                 }
             }
         }
-        // Attach the importer to the outermost view, not the Form inside the
-        // NavigationStack. Inside a fullScreenCover the navigation layer can
-        // swallow the presentation, which looks like "selecting does nothing".
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                Task { @MainActor in
-                    isBusy = true
-                    defer { isBusy = false }
-                    do {
-                        let imported = try await kiosk.importImage(from: url)
-                        draft.imageName = imported.lastPathComponent
-                        importError = nil
-                    } catch {
-                        importError = error.localizedDescription
-                    }
+    }
+
+    private func presentPicker() {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.delegate = pickerDelegate
+        pickerDelegate.onPick = { url in
+            Task { @MainActor in
+                isBusy = true
+                defer { isBusy = false }
+                do {
+                    let imported = try await kiosk.importImage(from: url)
+                    draft.imageName = imported.lastPathComponent
+                    importError = nil
+                } catch {
+                    importError = error.localizedDescription
                 }
-            case .failure(let error):
-                importError = error.localizedDescription
             }
         }
+        UIApplication.shared.winTopViewController?.present(picker, animated: true)
     }
 
     private func save() {
