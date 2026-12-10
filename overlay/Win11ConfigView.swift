@@ -38,12 +38,16 @@ struct Win11ConfigView: View {
     @StateObject private var pickerDelegate = Win11DocumentPickerDelegate()
 
     private let resolutions = ["1024x768", "1280x800", "1600x900", "1920x1080"]
+    private let maxMemoryMiB: Int
 
     init(kiosk: Win11Kiosk, data: UTMData, isPresented: Binding<Bool>) {
         self.kiosk = kiosk
         self.data = data
         self._isPresented = isPresented
         self._draft = State(initialValue: kiosk.settings)
+        // Leave headroom for iPadOS; cap at 16 GiB (UTM's practical ceiling).
+        let physicalMiB = Int(ProcessInfo.processInfo.physicalMemory / (1024 * 1024))
+        self.maxMemoryMiB = max(256, min(physicalMiB - 1024, 16384))
     }
 
     var body: some View {
@@ -73,7 +77,7 @@ struct Win11ConfigView: View {
                         Slider(value: Binding(
                             get: { Double(draft.memoryMiB) },
                             set: { draft.memoryMiB = Int(($0 / 512).rounded()) * 512 }
-                        ), in: 2048...16384, step: 512)
+                        ), in: 256...Double(maxMemoryMiB), step: 256)
                         Text("Higher values are safer for Windows; the iPad may terminate the app if overallocated.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
