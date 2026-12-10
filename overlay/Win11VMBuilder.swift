@@ -19,7 +19,7 @@ enum Win11VMBuilder {
         system.target = QEMUTarget_aarch64.virt
         system.cpu = QEMUCPU_aarch64.cortex_a76
         system.cpuCount = min(max(settings.cpuCount, 0), 4)
-        system.memorySize = min(max(settings.memoryMiB, 2048), 16384)
+        system.memorySize = min(max(settings.memoryMiB, 256), 16384)
         system.isForceMulticore = settings.cpuCount > 1 && settings.forceMulticore
         system.jitCacheSize = 0
         config.system = system
