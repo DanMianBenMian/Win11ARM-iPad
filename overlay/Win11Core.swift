@@ -146,6 +146,7 @@ struct Win11RootView: View {
     let data: UTMData
     @StateObject private var kiosk = Win11Kiosk()
     @StateObject private var volume = Win11VolumeKeyDetector()
+    @StateObject private var fileShim = GlobalFileImporterShim()
     @State private var showConfig = false
     @State private var session: VMSessionState?
     @State private var identifier: VMSessionState.WindowID?
@@ -166,9 +167,16 @@ struct Win11RootView: View {
                 Win11GateView(message: statusMessage, countdown: countdown, onConfigure: openConfig)
             }
         }
+        // UTM's own workaround for the iPadOS fileImporter bug: one importer
+        // on the root view, driven through an environment shim by children.
+        .fileImporter(isPresented: $fileShim.isPresented,
+                      allowedContentTypes: fileShim.allowedContentTypes,
+                      onCompletion: fileShim.onCompletion)
+        .environmentObject(fileShim)
         .fullScreenCover(isPresented: $showConfig) {
             Win11ConfigView(kiosk: kiosk, data: data, isPresented: $showConfig)
                 .environmentObject(data)
+                .environmentObject(fileShim)
         }
         .onAppear {
             volume.start()
