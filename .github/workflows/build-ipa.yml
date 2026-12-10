@@ -54,6 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 patch/apply_overlay.py --utm utm --overlay overlay
+          python3 patch/make_icon.py utm/Platform/Assets.xcassets/AppIcon.appiconset
           python3 patch/patch_plist.py --plist utm/Platform/iOS/Info.plist
           python3 - <<'PY'
           p = 'utm/scripts/build_utm.sh'
