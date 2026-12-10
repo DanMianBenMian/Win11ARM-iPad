@@ -14,6 +14,9 @@ struct Win11ConfigView: View {
     @State private var showImporter = false
     @State private var importError: String?
     @State private var isBusy = false
+    // UTM's shim must live in the topmost presented screen; an importer on
+    // the covered root view silently does nothing on iPadOS 27 beta 2.
+    @StateObject private var fileShim = GlobalFileImporterShim()
 
     private let resolutions = ["1024x768", "1280x800", "1600x900", "1920x1080"]
     private let maxMemoryMiB: Int
@@ -169,6 +172,12 @@ struct Win11ConfigView: View {
                 }
             }
         }
+        // The importer itself must be presented by this fullScreenCover's
+        // topmost view, not by the covered root view.
+        .environmentObject(fileShim)
+        .fileImporter(isPresented: $fileShim.isPresented,
+                      allowedContentTypes: fileShim.allowedContentTypes,
+                      onCompletion: fileShim.onCompletion)
     }
 
     private func save() {
