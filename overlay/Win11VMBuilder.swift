@@ -44,7 +44,7 @@ enum Win11VMBuilder {
         disk.imageType = .disk
         disk.interface = .nvme
         disk.interfaceVersion = UTMQemuConfigurationDrive.latestInterfaceVersion
-        disk.sizeMib = 65536
+        disk.sizeMib = min(max(settings.diskSizeGiB, 16), 512) * 1024
         disk.isReadOnly = false
         disk.isExternal = false
         disk.isRawImage = false
