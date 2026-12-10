@@ -11,6 +11,7 @@ import UIKit
 
 struct Win11Settings: Codable, Equatable {
     var memoryMiB: Int = 6144
+    var diskSizeGiB: Int = 64
     var cpuCount: Int = 2
     var resolution: String = "1280x800"
     var bridgeNetwork: Bool = true
@@ -162,7 +163,7 @@ struct Win11RootView: View {
                 VMWindowView(id: identifier, isInteractive: true)
                     .environmentObject(session)
             } else {
-                Win11GateView(message: statusMessage, countdown: countdown)
+                Win11GateView(message: statusMessage, countdown: countdown, onConfigure: openConfig)
             }
         }
         .fullScreenCover(isPresented: $showConfig) {
@@ -174,7 +175,7 @@ struct Win11RootView: View {
             if kiosk.isConfigured {
                 scheduleBoot(after: 5)
             } else {
-                statusMessage = "Press any volume button to configure."
+                statusMessage = "Tap anywhere or press any volume button to configure."
                 // Presenting a fullScreenCover from within onAppear can crash
                 // SwiftUI on iPadOS 27; defer to the next run-loop turn.
                 Task { @MainActor in
@@ -189,11 +190,7 @@ struct Win11RootView: View {
         .onChange(of: volume.didPress) { pressed in
             guard pressed else { return }
             volume.consume()
-            // A volume press cancels the pending 5-second auto boot and opens config.
-            bootTask?.cancel()
-            bootTask = nil
-            countdown = nil
-            showConfig = true
+            openConfig()
         }
         .onChange(of: kiosk.configRevision) { _ in
             bootTask?.cancel()
@@ -218,6 +215,14 @@ struct Win11RootView: View {
             }
             statusMessage = "Windows stopped. Press any volume button to configure."
         }
+    }
+
+    /// Tap, on-screen button, or volume-key fallback all land here.
+    private func openConfig() {
+        bootTask?.cancel()
+        bootTask = nil
+        countdown = nil
+        showConfig = true
     }
 
     /// Waits for a volume-key interruption before booting. Each tick updates
@@ -291,6 +296,7 @@ struct Win11RootView: View {
 struct Win11GateView: View {
     let message: String
     let countdown: Int?
+    let onConfigure: () -> Void
 
     var body: some View {
         ZStack {
@@ -299,9 +305,13 @@ struct Win11GateView: View {
                 Image(systemName: "windows")
                     .font(.system(size: 46, weight: .thin))
                     .foregroundStyle(.white.opacity(0.55))
-                Text("Press any volume button to configure.")
+                Text("Tap anywhere or press any volume button to configure.")
                     .font(.system(size: 20, weight: .semibold, design: .default))
                     .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                Button("Configure…") { onConfigure() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                 if let countdown {
                     Text("Booting in \(countdown)s")
                         .font(.system(size: 15, weight: .medium, design: .monospaced))
@@ -319,6 +329,8 @@ struct Win11GateView: View {
             }
             .padding(32)
         }
+        .contentShape(Rectangle())
+        .onTapGesture { onConfigure() }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
     }
