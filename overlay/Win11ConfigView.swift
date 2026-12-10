@@ -1,30 +1,8 @@
 // Configuration screen shown on first launch and whenever the gate is tapped.
 
 import SwiftUI
-import UIKit
-
-// SwiftUI's .fileImporter can be swallowed by a fullScreenCover on iPadOS 27.
-// Present UIDocumentPickerViewController directly instead.
-private final class Win11DocumentPickerDelegate: NSObject, UIDocumentPickerDelegate, ObservableObject {
-    var onPick: ((URL) -> Void)?
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
-        onPick?(url)
-    }
-
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
-}
-
-private extension UIApplication {
-    var winTopViewController: UIViewController? {
-        connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-            .first { $0.isKeyWindow }?
-            .rootViewController
-    }
-}
+import UniformTypeIdentifiers
+import Foundation
 
 @MainActor
 struct Win11ConfigView: View {
@@ -33,9 +11,9 @@ struct Win11ConfigView: View {
     @Binding var isPresented: Bool
 
     @State private var draft: Win11Settings
+    @State private var showImporter = false
     @State private var importError: String?
     @State private var isBusy = false
-    @StateObject private var pickerDelegate = Win11DocumentPickerDelegate()
 
     private let resolutions = ["1024x768", "1280x800", "1600x900", "1920x1080"]
     private let maxMemoryMiB: Int
@@ -45,9 +23,20 @@ struct Win11ConfigView: View {
         self.data = data
         self._isPresented = isPresented
         self._draft = State(initialValue: kiosk.settings)
-        // Leave headroom for iPadOS; cap at 16 GiB (UTM's practical ceiling).
         let physicalMiB = Int(ProcessInfo.processInfo.physicalMemory / (1024 * 1024))
         self.maxMemoryMiB = max(256, min(physicalMiB - 1024, 16384))
+    }
+
+    /// Never below 16 GiB, and never below the selected firmware's own size.
+    private var minDiskGiB: Int {
+        var minimum = 16
+        if let name = draft.imageName ?? kiosk.settings.imageName,
+           let url = try? kiosk.imagesDirectory().appendingPathComponent(name),
+           let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let bytes = attrs[.size] as? NSNumber {
+            minimum = max(minimum, Int(ceil(bytes.doubleValue / (1024 * 1024 * 1024))))
+        }
+        return minimum
     }
 
     var body: some View {
@@ -76,15 +65,21 @@ struct Win11ConfigView: View {
                         }
                         Slider(value: Binding(
                             get: { Double(draft.memoryMiB) },
-                            set: { draft.memoryMiB = Int(($0 / 512).rounded()) * 512 }
+                            set: { draft.memoryMiB = Int(($0 / 256).rounded()) * 256 }
                         ), in: 256...Double(maxMemoryMiB), step: 256)
-                        Text("Higher values are safer for Windows; the iPad may terminate the app if overallocated.")
+                        Text("256 MiB minimum; maximum \(maxMemoryMiB) MiB from this device's RAM.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Picker("Disk capacity", selection: $draft.diskSizeGiB) {
                         ForEach([32, 64, 128, 256], id: \.self) { Text("\($0) GiB").tag($0) }
                     }
-                    Text("Virtual disk size, allocated on first boot. 32 GiB minimum for Windows 11.")
+                    HStack {
+                        Text("Custom (GiB)")
+                        TextField("\(minDiskGiB)", value: $draft.diskSizeGiB, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    Text("Minimum \(minDiskGiB) GiB: at least 16 GiB and never smaller than the selected image.")
                         .font(.caption).foregroundStyle(.secondary)
                     Picker("CPU cores", selection: $draft.cpuCount) {
                         Text("Auto (1)").tag(0)
@@ -117,8 +112,8 @@ struct Win11ConfigView: View {
                         Text(draft.imageName ?? kiosk.settings.imageName ?? "Not selected")
                             .lineLimit(1).foregroundStyle(.secondary)
                     }
-                    Button("Choose firmware / image…") { presentPicker() }
-                    Text("Select a Windows 11 ARM64 .iso, .img or .qcow2 from the Files app. The image is copied into the app sandbox.")
+                    Button("Choose firmware / image…") { showImporter = true }
+                    Text("Select a Windows 11 ARM64 .iso, .img or .qcow2 from the Files app.")
                         .font(.caption).foregroundStyle(.secondary)
                     if isBusy {
                         HStack(spacing: 8) {
@@ -154,32 +149,34 @@ struct Win11ConfigView: View {
                         .disabled(isBusy)
                 }
             }
-        }
-    }
-
-    private func presentPicker() {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
-        picker.allowsMultipleSelection = false
-        picker.delegate = pickerDelegate
-        pickerDelegate.onPick = { url in
-            Task { @MainActor in
-                isBusy = true
-                defer { isBusy = false }
-                do {
-                    let imported = try await kiosk.importImage(from: url)
-                    draft.imageName = imported.lastPathComponent
-                    importError = nil
-                } catch {
+            // UTM's own GlobalFileImporter workaround for iPadOS beta 2.
+            .globalFileImporter(isPresented: $showImporter, allowedContentTypes: [.item]) { result in
+                switch result {
+                case .success(let url):
+                    Task { @MainActor in
+                        isBusy = true
+                        defer { isBusy = false }
+                        do {
+                            let imported = try await kiosk.importImage(from: url)
+                            draft.imageName = imported.lastPathComponent
+                            importError = nil
+                        } catch {
+                            importError = error.localizedDescription
+                        }
+                    }
+                case .failure(let error):
                     importError = error.localizedDescription
                 }
             }
         }
-        UIApplication.shared.winTopViewController?.present(picker, animated: true)
     }
 
     private func save() {
+        var fixed = draft
+        fixed.memoryMiB = min(max(fixed.memoryMiB, 256), maxMemoryMiB)
+        fixed.diskSizeGiB = min(max(fixed.diskSizeGiB, minDiskGiB), 512)
         isBusy = true
-        kiosk.commit(draft)
+        kiosk.commit(fixed)
         isBusy = false
         isPresented = false
     }
