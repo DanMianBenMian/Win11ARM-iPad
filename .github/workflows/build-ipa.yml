@@ -85,8 +85,12 @@ jobs:
           mkdir -p output
           cd utm
           ./scripts/package.sh ipa-se Win11ARM.xcarchive ../output
-          mv "../output/UTM SE.ipa" ../output/Win11ARM-iPad-base.ipa
-          shasum -a 256 ../output/Win11ARM-iPad-base.ipa > ../output/Win11ARM-iPad-base.ipa.sha256
+          OUT="$(cd ../output && pwd)"
+          STAGE="$(mktemp -d)"
+          unzip -q "$OUT/UTM SE.ipa" -d "$STAGE"
+          mv "$STAGE/Payload/UTM SE.app" "$STAGE/Payload/Windows.app"
+          (cd "$STAGE" && zip -q -r "$OUT/Win11ARM-iPad-base.ipa" Payload -x '._*' '.DS_Store')
+          shasum -a 256 "$OUT/Win11ARM-iPad-base.ipa" > "$OUT/Win11ARM-iPad-base.ipa.sha256"
           ls -lh ../output
 
       - name: Upload base IPA
