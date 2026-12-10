@@ -1,7 +1,7 @@
-// Configuration screen shown on first launch and whenever the gate is tapped.
+// Configuration screen. Firmware is picked from files already inside the
+// app sandbox (Files app Share -> Windows, or Finder File Sharing).
 
 import SwiftUI
-import UniformTypeIdentifiers
 import Foundation
 
 @MainActor
@@ -11,15 +11,13 @@ struct Win11ConfigView: View {
     @Binding var isPresented: Bool
 
     @State private var draft: Win11Settings
-    @State private var showImporter = false
+    @State private var appFiles: [URL] = []
     @State private var importError: String?
     @State private var isBusy = false
-    // UTM's shim must live in the topmost presented screen; an importer on
-    // the covered root view silently does nothing on iPadOS 27 beta 2.
-    @StateObject private var fileShim = GlobalFileImporterShim()
 
     private let resolutions = ["1024x768", "1280x800", "1600x900", "1920x1080"]
     private let maxMemoryMiB: Int
+    private let allowed = ["iso", "img", "qcow2"]
 
     init(kiosk: Win11Kiosk, data: UTMData, isPresented: Binding<Bool>) {
         self.kiosk = kiosk
@@ -30,7 +28,6 @@ struct Win11ConfigView: View {
         self.maxMemoryMiB = max(256, min(physicalMiB - 1024, 16384))
     }
 
-    /// Never below 16 GiB, and never below the selected firmware's own size.
     private var minDiskGiB: Int {
         var minimum = 16
         if let name = draft.imageName ?? kiosk.settings.imageName,
@@ -46,18 +43,10 @@ struct Win11ConfigView: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Guest") {
-                        Text("Windows 11 Pro (ARM64)").fontWeight(.semibold)
-                    }
-                    LabeledContent("Engine") {
-                        Text("QEMU TCG interpreter · no JIT")
-                    }
-                    LabeledContent("Target") {
-                        Text("iPadOS 27+ · A14+")
-                    }
-                } header: {
-                    Text("SYSTEM")
-                }
+                    LabeledContent("Guest") { Text("Windows 11 Pro (ARM64)").fontWeight(.semibold) }
+                    LabeledContent("Engine") { Text("QEMU TCG interpreter · no JIT") }
+                    LabeledContent("Target") { Text("iPadOS 27+ · A14+") }
+                } header: { Text("SYSTEM") }
 
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
@@ -95,29 +84,38 @@ struct Win11ConfigView: View {
                     Picker("Resolution", selection: $draft.resolution) {
                         ForEach(resolutions, id: \.self) { Text($0).tag($0) }
                     }
-                } header: {
-                    Text("HARDWARE")
-                }
+                } header: { Text("HARDWARE") }
 
                 Section {
                     Toggle("Bridged network (NAT + port forwards)", isOn: $draft.bridgeNetwork)
-                    Text("Guest ports 3389 (RDP) and 22 (SSH) are forwarded to the iPad host.")
-                        .font(.caption).foregroundStyle(.secondary)
                     Toggle("Audio (VirtIO sound)", isOn: $draft.audioEnabled)
-                    Text("TPM is always off: UTM SE on iPadOS cannot provide swtpm reliably. The tiny11 installer bypasses the TPM check.")
+                    Text("TPM is always off: UTM SE on iPadOS cannot provide swtpm reliably.")
                         .font(.caption).foregroundStyle(.secondary)
-                } header: {
-                    Text("DEVICES")
-                }
+                } header: { Text("DEVICES") }
 
                 Section {
                     LabeledContent("Firmware") {
                         Text(draft.imageName ?? kiosk.settings.imageName ?? "Not selected")
                             .lineLimit(1).foregroundStyle(.secondary)
                     }
-                    Button("Choose firmware / image…") { showImporter = true }
-                    Text("Select a Windows 11 ARM64 .iso, .img or .qcow2 from the Files app.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Refresh file list") { refreshFiles() }
+                    if appFiles.isEmpty {
+                        Text("No image found. In Files, share a .iso/.img/.qcow2 to Windows, or use Finder File Sharing to copy it into the Windows app, then Refresh.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(appFiles, id: \.self) { url in
+                            Button {
+                                use(url)
+                            } label: {
+                                HStack {
+                                    Image(systemName: "opticaldisc")
+                                    Text(url.lastPathComponent).lineLimit(1)
+                                    Spacer()
+                                    Text("\(sizeText(url))").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
                     if isBusy {
                         HStack(spacing: 8) {
                             ProgressView()
@@ -128,9 +126,7 @@ struct Win11ConfigView: View {
                     if let importError {
                         Text(importError).font(.caption).foregroundStyle(.red)
                     }
-                } header: {
-                    Text("IMAGE")
-                }
+                } header: { Text("FIRMWARE FILES") }
 
                 Section {
                     Button("Reset configuration") {
@@ -140,7 +136,7 @@ struct Win11ConfigView: View {
                     .foregroundStyle(.red)
                 }
             }
-            .navigationTitle("Configure Windows 11")
+            .navigationTitle("Windows")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -152,32 +148,44 @@ struct Win11ConfigView: View {
                         .disabled(isBusy)
                 }
             }
-            // UTM's own GlobalFileImporter workaround for iPadOS beta 2.
-            .globalFileImporter(isPresented: $showImporter, allowedContentTypes: [.item]) { result in
-                switch result {
-                case .success(let url):
-                    Task { @MainActor in
-                        isBusy = true
-                        defer { isBusy = false }
-                        do {
-                            let imported = try await kiosk.importImage(from: url)
-                            draft.imageName = imported.lastPathComponent
-                            importError = nil
-                        } catch {
-                            importError = error.localizedDescription
-                        }
-                    }
-                case .failure(let error):
-                    importError = error.localizedDescription
-                }
+            .onAppear { refreshFiles() }
+        }
+    }
+
+    private func refreshFiles() {
+        let fm = FileManager.default
+        guard let docs = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
+            appFiles = []
+            return
+        }
+        var found: [URL] = []
+        for dir in [docs, docs.appendingPathComponent("Inbox", isDirectory: true)] {
+            guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
+            for url in items where allowed.contains(url.pathExtension.lowercased()) {
+                if !found.contains(url) { found.append(url) }
             }
         }
-        // The importer itself must be presented by this fullScreenCover's
-        // topmost view, not by the covered root view.
-        .environmentObject(fileShim)
-        .fileImporter(isPresented: $fileShim.isPresented,
-                      allowedContentTypes: fileShim.allowedContentTypes,
-                      onCompletion: fileShim.onCompletion)
+        appFiles = found.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    private func sizeText(_ url: URL) -> String {
+        guard let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber else { return "" }
+        let gb = size.doubleValue / (1024 * 1024 * 1024)
+        return gb >= 1 ? String(format: "%.1f GB", gb) : String(format: "%.0f MB", size.doubleValue / (1024 * 1024))
+    }
+
+    private func use(_ url: URL) {
+        Task { @MainActor in
+            isBusy = true
+            defer { isBusy = false }
+            do {
+                let imported = try await kiosk.importImage(from: url)
+                draft.imageName = imported.lastPathComponent
+                importError = nil
+            } catch {
+                importError = error.localizedDescription
+            }
+        }
     }
 
     private func save() {
