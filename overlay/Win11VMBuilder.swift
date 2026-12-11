@@ -39,9 +39,9 @@ enum Win11VMBuilder {
         qemu.hasPS2Controller = false
         qemu.hasHypervisor = false
         qemu.hasTSO = false
-        // Community-confirmed fix for Windows ARM under QEMU virt: UTM still
-        // appends virtualization=on and gic-version=3 itself.
-        qemu.machinePropertyOverride = "highmem=off"
+        // Leave highmem alone: UTM's iOS 27 path intentionally keeps the
+        // default and its QEMU fork already patches the PCIe MMIO window.
+        qemu.machinePropertyOverride = nil
         // Avoid emitting refresh_rate=... onto virtio-ramfb while debugging.
         qemu.hostRefreshRate = nil
         qemu.additionalArguments = []
