@@ -12,6 +12,7 @@ struct Win11ConfigView: View {
 
     @State private var draft: Win11Settings
     @State private var appFiles: [URL] = []
+    @State private var scanInfo = "Not scanned yet"
     @State private var importError: String?
     @State private var isBusy = false
 
@@ -99,6 +100,7 @@ struct Win11ConfigView: View {
                             .lineLimit(1).foregroundStyle(.secondary)
                     }
                     Button("Refresh file list") { refreshFiles() }
+                    Text(scanInfo).font(.caption2).foregroundStyle(.secondary)
                     if appFiles.isEmpty {
                         Text("No image found. In Files, share a .iso/.img/.qcow2 to Windows, or use Finder File Sharing to copy it into the Windows app, then Refresh.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -160,12 +162,19 @@ struct Win11ConfigView: View {
         }
         var found: [URL] = []
         for dir in [docs, docs.appendingPathComponent("Inbox", isDirectory: true)] {
-            guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
-            for url in items where allowed.contains(url.pathExtension.lowercased()) {
-                if !found.contains(url) { found.append(url) }
+            guard fm.fileExists(atPath: dir.path),
+                  let subpaths = try? fm.subpathsOfDirectory(atPath: dir.path) else { continue }
+            for sub in subpaths {
+                let url = dir.appendingPathComponent(sub)
+                var isDir: ObjCBool = false
+                guard fm.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else { continue }
+                if allowed.contains(url.pathExtension.lowercased()), !found.contains(url) {
+                    found.append(url)
+                }
             }
         }
         appFiles = found.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        scanInfo = "Scanned Documents + Inbox recursively: \(appFiles.count) image file(s)"
     }
 
     private func sizeText(_ url: URL) -> String {
