@@ -16,6 +16,8 @@ def main():
     data["CFBundleIdentifier"] = "com.windows.arm"
     data["CFBundleName"] = "Windows"
     data["CFBundleDisplayName"] = "Windows"
+    data["CFBundleIconFile"] = "WindowsIcon.png"
+    data["CFBundleIconFiles"] = ["WindowsIcon.png"]
     data["UIFileSharingEnabled"] = True
     data["LSSupportsOpeningDocumentsInPlace"] = True
     data["CFBundleDocumentTypes"] = [{
