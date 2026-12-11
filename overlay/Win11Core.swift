@@ -288,6 +288,13 @@ struct Win11RootView: View {
                     statusMessage = "No virtual machine is available."
                     return
                 }
+                // A snapshot taken at the desktop resumes instead of booting.
+                // This skips the slow interpreter path on every later launch.
+                let snapshotList = VMSnapshotList.list(for: vm)
+                if let ready = snapshotList.snapshots.first(where: { $0.title == "DesktopReady" }) {
+                    statusMessage = "Restoring Windows desktop snapshot…"
+                    try? await snapshotList.restore(ready)
+                }
                 statusMessage = "Starting Windows 11 Pro ARM64…"
                 data.run(vm: vm)
             } catch {
