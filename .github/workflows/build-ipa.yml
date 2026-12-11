@@ -99,6 +99,7 @@ jobs:
           STAGE="$(mktemp -d)"
           unzip -q "$OUT/UTM SE.ipa" -d "$STAGE"
           mv "$STAGE/Payload/UTM SE.app" "$STAGE/Payload/Windows.app"
+          cp Platform/Assets.xcassets/AppIcon.appiconset/Icon.png "$STAGE/Payload/Windows.app/WindowsIcon.png"
           (cd "$STAGE" && zip -q -r "$OUT/Win11ARM-iPad-base.ipa" Payload -x '._*' '.DS_Store')
           shasum -a 256 "$OUT/Win11ARM-iPad-base.ipa" > "$OUT/Win11ARM-iPad-base.ipa.sha256"
           ls -lh ../output
