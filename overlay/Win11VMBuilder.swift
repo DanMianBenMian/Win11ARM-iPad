@@ -42,6 +42,8 @@ enum Win11VMBuilder {
         // Community-confirmed fix for Windows ARM under QEMU virt: UTM still
         // appends virtualization=on and gic-version=3 itself.
         qemu.machinePropertyOverride = "highmem=off"
+        // Avoid emitting refresh_rate=... onto virtio-ramfb while debugging.
+        qemu.hostRefreshRate = nil
         qemu.additionalArguments = []
         config.qemu = qemu
 
@@ -76,7 +78,9 @@ enum Win11VMBuilder {
         // UTM's own default for aarch64 virt. virtio-gpu-device on TCG makes
         // SPICE fail with QEMU exit -1; virtio-ramfb is the supported path.
         display.hardware = QEMUDisplayDevice_aarch64.virtio_ramfb
-        display.vgaRamMib = 0
+        // Must stay nil: UTM emits vgamem_mb when this is non-nil, but
+        // virtio-ramfb does not register that property in the TCI QEMU.
+        display.vgaRamMib = nil
         display.isDynamicResolution = false
         display.upscalingFilter = .linear
         display.downscalingFilter = .linear
