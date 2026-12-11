@@ -17,11 +17,12 @@ enum Win11VMBuilder {
         var system = config.system
         system.architecture = .aarch64
         system.target = QEMUTarget_aarch64.virt
-        system.cpu = QEMUCPU_aarch64.cortex_a76
-        system.cpuCount = min(max(settings.cpuCount, 0), 4)
+        // UTM's ARM default is cortex-a72; TCI cannot safely run thread=multi.
+        system.cpu = QEMUCPU_aarch64.`default`
+        system.cpuCount = min(max(settings.cpuCount, 1), 4)
         system.memorySize = min(max(settings.memoryMiB, 256), 16384)
-        system.isForceMulticore = settings.cpuCount > 1 && settings.forceMulticore
-        system.jitCacheSize = 0
+        system.isForceMulticore = false
+        system.jitCacheSize = 256
         config.system = system
 
         var qemu = config.qemu
@@ -55,12 +56,13 @@ enum Win11VMBuilder {
         // be decoded from config.plist and is a likely launch-crash source.
         var drives = [disk]
         if let imageURL {
-            var installer = UTMQemuConfigurationDrive()
-            installer.imageType = .cd
-            installer.interface = .usb
-            installer.isReadOnly = true
-            installer.isExternal = false
-            installer.isRawImage = true
+            // Same initializer UTM's own Windows wizard uses: correct CD
+            // interface and external-drive flags for aarch64 virt.
+            var installer = UTMQemuConfigurationDrive(
+                forArchitecture: .aarch64,
+                target: QEMUTarget_aarch64.virt,
+                isExternal: true
+            )
             installer.imageURL = imageURL
             drives.append(installer)
         }
