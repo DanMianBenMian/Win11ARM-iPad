@@ -67,16 +67,19 @@ enum Win11VMBuilder {
         config.drives = drives
 
         var display = UTMQemuConfigurationDisplay()
-        display.hardware = QEMUDisplayDevice_aarch64.virtio_gpu_device
-        display.vgaRamMib = 64
-        display.isDynamicResolution = true
+        // UTM's own default for aarch64 virt. virtio-gpu-device on TCG makes
+        // SPICE fail with QEMU exit -1; virtio-ramfb is the supported path.
+        display.hardware = QEMUDisplayDevice_aarch64.virtio_ramfb
+        display.vgaRamMib = 0
+        display.isDynamicResolution = false
         display.upscalingFilter = .linear
         display.downscalingFilter = .linear
         config.displays = [display]
 
         var network = UTMQemuConfigurationNetwork()
         network.mode = settings.bridgeNetwork ? .emulated : .emulated
-        network.hardware = QEMUNetworkDevice_aarch64.e1000e
+        // virt machine default in UTM; e1000e is a PCI NIC not present on virt.
+        network.hardware = QEMUNetworkDevice_aarch64.virtio_net_pci
         network.isIsolateFromHost = false
         if settings.bridgeNetwork {
             var rdp = UTMQemuConfigurationPortForward()
@@ -95,7 +98,8 @@ enum Win11VMBuilder {
 
         if settings.audioEnabled {
             var sound = UTMQemuConfigurationSound()
-            sound.hardware = QEMUSoundDevice_aarch64.virtio_sound_device
+            // virt machine default; virtio-sound-device is not available here.
+            sound.hardware = QEMUSoundDevice_aarch64.intel_hda
             config.sound = [sound]
         } else {
             config.sound = []
