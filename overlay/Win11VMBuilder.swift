@@ -49,7 +49,9 @@ enum Win11VMBuilder {
 
         var disk = UTMQemuConfigurationDrive()
         disk.imageType = .disk
-        disk.interface = .nvme
+        // UTM's aarch64 virt default. NVMe is non-migratable and blocks
+        // savevm/loadvm, so it cannot be used with the desktop snapshot.
+        disk.interface = .virtio
         disk.interfaceVersion = UTMQemuConfigurationDrive.latestInterfaceVersion
         disk.sizeMib = min(max(settings.diskSizeGiB, 16), 512) * 1024
         disk.isReadOnly = false
