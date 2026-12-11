@@ -10,14 +10,14 @@ import UIKit
 // MARK: - Settings
 
 struct Win11Settings: Codable, Equatable {
-    var memoryMiB: Int = 6144
+    var memoryMiB: Int = 2048
     var diskSizeGiB: Int = 64
-    var cpuCount: Int = 2
+    var cpuCount: Int = 1
     var resolution: String = "1280x800"
     var bridgeNetwork: Bool = true
-    var audioEnabled: Bool = true
+    var audioEnabled: Bool = false
     var tpmEnabled: Bool = false
-    var forceMulticore: Bool = true
+    var forceMulticore: Bool = false
     var imageName: String?
 }
 
@@ -354,8 +354,6 @@ struct Win11GateView: View {
             }
             .padding(32)
         }
-        .contentShape(Rectangle())
-        .onTapGesture { onConfigure() }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
     }
