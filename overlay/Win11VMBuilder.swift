@@ -22,7 +22,9 @@ enum Win11VMBuilder {
         system.cpuCount = min(max(settings.cpuCount, 1), 4)
         system.memorySize = min(max(settings.memoryMiB, 256), 16384)
         system.isForceMulticore = false
-        system.jitCacheSize = 256
+        // 64 MiB TCG translation buffer: large tb-size values fail to allocate
+        // on iPadOS even when guest RAM itself is small.
+        system.jitCacheSize = 64
         config.system = system
 
         var qemu = config.qemu
@@ -37,7 +39,9 @@ enum Win11VMBuilder {
         qemu.hasPS2Controller = false
         qemu.hasHypervisor = false
         qemu.hasTSO = false
-        qemu.machinePropertyOverride = nil
+        // Community-confirmed fix for Windows ARM under QEMU virt: UTM still
+        // appends virtualization=on and gic-version=3 itself.
+        qemu.machinePropertyOverride = "highmem=off"
         qemu.additionalArguments = []
         config.qemu = qemu
 
