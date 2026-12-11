@@ -302,8 +302,11 @@ struct Win11RootView: View {
         if let stale = data.virtualMachines.first(where: {
             $0.config?.information.name == Win11Kiosk.vmName
         }) {
-            let badTPM = (stale.config as? UTMQemuConfiguration)?.qemu.hasTPMDevice == true
-            if badTPM {
+            let oldConfig = stale.config as? UTMQemuConfiguration
+            let badTPM = oldConfig?.qemu.hasTPMDevice == true
+            let badDisplay = oldConfig?.displays.first?.hardware.rawValue != QEMUDisplayDevice_aarch64.virtio_ramfb.rawValue
+            if badTPM || badDisplay {
+                // Old VMs carry the broken virtio-gpu/e1000e device combo.
                 try await data.delete(vm: stale)
             } else {
                 return
