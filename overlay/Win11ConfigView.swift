@@ -14,6 +14,7 @@ struct Win11ConfigView: View {
     @State private var appFiles: [URL] = []
     @State private var scanInfo = "Not scanned yet"
     @State private var importError: String?
+    @State private var snapshotInfo: String?
     @State private var isBusy = false
 
     private let resolutions = ["1024x768", "1280x800", "1600x900", "1920x1080"]
@@ -131,6 +132,25 @@ struct Win11ConfigView: View {
                 } header: { Text("FIRMWARE FILES") }
 
                 Section {
+                    Button("Save desktop snapshot") {
+                        Task { @MainActor in
+                            guard let vm = data.virtualMachines.first(where: {
+                                $0.config?.information.name == Win11Kiosk.vmName
+                            }), let wrapped = vm.wrapped else {
+                                snapshotInfo = "No running VM to snapshot."
+                                return
+                            }
+                            do {
+                                _ = try await UTMSnapshotService.createSnapshot(title: "DesktopReady", on: wrapped)
+                                snapshotInfo = "Saved. Next launch resumes at the desktop."
+                            } catch {
+                                snapshotInfo = error.localizedDescription
+                            }
+                        }
+                    }
+                    if let snapshotInfo {
+                        Text(snapshotInfo).font(.caption).foregroundStyle(.secondary)
+                    }
                     Button("Reset configuration") {
                         kiosk.resetConfiguration()
                         isPresented = false
